@@ -131,8 +131,12 @@ def render():
     pending = int((df["진행상황"] == C.PRE_CONTACT).sum())
     valid = int(df["진행상황"].isin(C.VALID_STAGES).sum())   # 상담중·미팅·계약완료
 
+    # 미팅까지 간 DB — 계약완료된 건은 이미 미팅을 지나왔으므로 현재 진행상황만 보면
+    # 셀 수 없습니다. 영업로그까지 훑어서 '한 번이라도 미팅에 도달한' 건을 셉니다.
+    met = AN.reached_count(df, D.load_logs(), "미팅")
+
     st.divider()
-    k1, k2, k3, k4, k5 = st.columns(5)
+    k1, k2, k3, k4, k5, k6 = st.columns(6)
     k1.metric("총 DB", f"{total:,}건")
     k2.metric("계약전환율", f"{done / total * 100:.1f}%", help="계약완료 ÷ 총 DB")
     k3.metric("계약완료 수", f"{done:,}건")
@@ -140,6 +144,10 @@ def render():
     k5.metric("유효 DB 비율", f"{valid / total * 100:.1f}%",
               help=f"{' · '.join(C.VALID_STAGES)} ÷ 총 DB "
                    f"— 지금 {valid:,}건 ÷ {total:,}건 (현재 진행상황 기준)")
+    k6.metric("미팅 대비 계약율", f"{done / met * 100:.1f}%" if met else "-",
+              help=f"계약완료 ÷ 미팅까지 간 DB — 지금 {done:,}건 ÷ {met:,}건. "
+                   "미팅을 잡고 나서 실제로 계약까지 가는 비율입니다. "
+                   "계약완료된 건도 미팅을 거쳤으므로 분모에 함께 셉니다.")
     st.divider()
 
     a, b = st.columns(2, gap="large")
@@ -179,27 +187,47 @@ def render():
         g = df.groupby("진행상황").size().reindex(C.STATUSES, fill_value=0).reset_index(name="DB수")
         _fig(px.bar(g, x="진행상황", y="DB수", text_auto=True, color_discrete_sequence=BLUE))
 
+    # 기간 축은 두 그래프가 같이 쓰므로 먼저 만들어 둡니다. 날짜가 깨진 줄은 빼고 셉니다.
+    dt = pd.to_datetime(df["입력날짜"], errors="coerce")
+    if unit == "연별":
+        key = dt.dt.year.astype("Int64").astype(str)
+    elif unit == "분기별":
+        key = dt.dt.to_period("Q").astype(str)
+    else:
+        key = dt.dt.to_period("M").astype(str)
+    period = df.assign(기간=key)[dt.notna()]
+
     e, f = st.columns(2, gap="large")
     with e:
         st.subheader(f"{unit} DB 추이")
-        dt = pd.to_datetime(df["입력날짜"])
-        if unit == "연별":
-            key = dt.dt.year.astype(str)
-        elif unit == "분기별":
-            key = dt.dt.to_period("Q").astype(str)
-        else:
-            key = dt.dt.to_period("M").astype(str)
-        g = key.value_counts().sort_index().reset_index()
+        st.caption("입력날짜 기준 — 그 기간에 **들어온** DB 건수")
+        g = period["기간"].value_counts().sort_index().reset_index()
         g.columns = ["기간", "DB수"]
         _fig(px.line(g, x="기간", y="DB수", markers=True, color_discrete_sequence=BLUE))
     with f:
+        st.subheader(f"{unit} 계약전환율")
+        st.caption("그 기간에 **들어온** DB 중 계약완료된 비율 — "
+                   "최근 기간은 아직 영업이 진행 중이라 낮게 나옵니다")
+        g = (period.groupby("기간")
+             .agg(DB수=("순번", "count"),
+                  계약완료=("진행상황", lambda s: (s == C.CONTRACT_DONE).sum()))
+             .reset_index().sort_values("기간"))
+        g["계약전환율(%)"] = (g["계약완료"] / g["DB수"] * 100).round(1)
+        fig = px.line(g, x="기간", y="계약전환율(%)", markers=True,
+                      color_discrete_sequence=BLUE, custom_data=["DB수", "계약완료"])
+        fig.update_traces(hovertemplate="%{x}<br>%{y}%  "
+                                        "(계약 %{customdata[1]:,}건 ÷ DB %{customdata[0]:,}건)<extra></extra>")
+        _fig(fig)
+
+    h1, h2 = st.columns(2, gap="large")
+    with h1:
         st.subheader("지역별 DB수")
         g = df["병원소재지"].map(region_of).value_counts().rename_axis("지역").reset_index(name="DB수")
         _fig(px.bar(g, x="지역", y="DB수", text_auto=True, color_discrete_sequence=BLUE))
-
-    st.subheader("분과별 DB수")          # 분과 이름이 길어서 가로 전체를 씁니다
-    g = df["분과"].replace("", "미상").value_counts().rename_axis("분과").reset_index(name="DB수")
-    _fig(px.bar(g, x="분과", y="DB수", text_auto=True, color_discrete_sequence=BLUE))
+    with h2:
+        st.subheader("분과별 DB수")
+        g = df["분과"].replace("", "미상").value_counts().rename_axis("분과").reset_index(name="DB수")
+        _fig(px.bar(g, x="분과", y="DB수", text_auto=True, color_discrete_sequence=BLUE))
 
     with st.expander("⬇️ 데이터 내보내기 (CSV)"):
         _export(df)
