@@ -33,6 +33,17 @@ def max_stage(db: pd.DataFrame, logs: pd.DataFrame) -> pd.DataFrame:
     return live
 
 
+def reached_count(db: pd.DataFrame, logs: pd.DataFrame, status: str) -> int:
+    """그 진행상황의 단계까지 한 번이라도 간 DB 수.
+    지금 상태가 뒤로 밀렸거나 더 앞서 갔어도 셉니다 — 예: '미팅' 을 주면
+    미팅까지 갔다가 계약완료된 건, 미팅 후 부재중이 된 건도 모두 포함합니다."""
+    i = STAGE_IDX.get(status)
+    if i is None:
+        return 0
+    live = max_stage(db, logs)
+    return int((live["최고단계idx"] >= i).sum()) if len(live) else 0
+
+
 def funnel(db: pd.DataFrame, logs: pd.DataFrame) -> pd.DataFrame:
     """단계별 도달 수·도달률과, 그 단계에서 멈춘(이탈) 수·비율."""
     live = max_stage(db, logs)
