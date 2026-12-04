@@ -10,7 +10,7 @@ from utils import ui as UI
 TABLE_COLS = ["순번", "입력날짜", "담당부서", "진행상황", "병원명", "병원소재지", "분과",
               "연락처", "담당자", "문의이유", "유입경로", "비고"]
 KIND_ICON = {"영업": "📝", "이관": "🔀", "배정": "📥", "배정취소": "↩️", "등록": "🆕",
-             "무효": "🚫", "중복": "👯", "수정": "✏️"}
+             "무효": "🚫", "중복": "👯", "수정": "🏥"}
 
 
 def _status_style(val):
@@ -67,9 +67,10 @@ def _pick(col, label, options, current, **kw):
 
 
 def _edit_db_form(no: str, rec):
-    """DB 정보 수정 — 통화하다 알게 된 내용(유입경로가 사실은 소개였다 등)을 고칩니다.
+    """DB 내용 수정 — 통화하다 알게 된 내용(유입경로가 사실은 소개였다 등)을 고칩니다.
     순번·입력날짜는 바뀌면 안 되고, 담당부서·진행상황은 배정/영업로그로만 바뀌어야 해서 뺐습니다."""
-    with st.popover("✏️ 정보 수정"):
+    # container(key=…) 는 CSS 로 이 버튼만 작게 만들기 위한 것입니다 (utils/ui.py 참고)
+    with st.container(key=f"dbedit_{no}"), st.popover("🏥 DB 내용 수정"):
         st.caption("통화하면서 알게 된 내용을 고칩니다. "
                    "순번 · 입력날짜 · 담당부서 · 진행상황은 여기서 바꿀 수 없습니다.")
         with st.form(f"edit_db_{no}"):
@@ -101,7 +102,7 @@ def _edit_db_form(no: str, rec):
                     st.error(f"저장하지 못했습니다: {e}")
                     return
                 if changes:
-                    st.toast(f"{no} 정보를 수정했습니다 ({len(changes)}개 항목).", icon="✅")
+                    st.toast(f"{no} 내용을 수정했습니다 ({len(changes)}개 항목).", icon="✅")
                     st.rerun()
                 st.toast("바뀐 내용이 없습니다.", icon="ℹ️")
 
