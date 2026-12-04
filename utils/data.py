@@ -18,7 +18,8 @@ from pathlib import Path
 import pandas as pd
 
 from utils import config as C
-from utils.clean import clean_raw_row, normalize_phone, parse_headers, phone_digits  # noqa: F401
+from utils.clean import (clean_raw_row, normalize_addr, normalize_phone,  # noqa: F401
+                         parse_headers, phone_digits)
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 
@@ -775,6 +776,44 @@ def preview_duplicates(rows: list) -> list:
 def update_note(no: str, text: str):
     """비고(캠페인·특이사항) 수정."""
     _backend().update_db_many({no: {"비고": text}})
+
+
+# 앱에서 고칠 수 있는 DB 항목. 순번·입력날짜·담당부서·진행상황은 여기 넣지 않습니다
+#   (순번·입력날짜는 바뀌면 안 되고, 담당부서·진행상황은 배정/영업로그로만 바뀌어야 하니까요)
+EDITABLE_FIELDS = ["병원명", "병원소재지", "분과", "연락처", "담당자",
+                   "유입경로", "유입경로_기타"]
+# 저장 전에 앱 형식으로 맞춰 둡니다 (Tally 자동수집·파일등록과 같은 형식이 되도록)
+_FIELD_CLEAN = {"연락처": normalize_phone, "병원소재지": normalize_addr}
+
+
+def update_db_fields(no: str, values: dict, author: str = "") -> list:
+    """DB 상세 정보 수정. 통화하다 알게 된 내용(유입경로가 사실은 소개였다 등)을 고칠 때 씁니다.
+    바뀐 항목만 저장하고, 무엇이 어떻게 바뀌었는지 진행로그에 '수정' 기록으로 남깁니다.
+    반환: ['유입경로: 기타 → 지인 소개', ...] 형태의 변경 내역 (바뀐 게 없으면 빈 목록)."""
+    b = _backend()
+    row = b.read_db().query("순번 == @no")
+    if row.empty:
+        raise KeyError(f"순번 {no} 을 찾을 수 없습니다.")
+    cur = row.iloc[0]
+
+    patch, changes = {}, []
+    for col in EDITABLE_FIELDS:
+        if col not in values:
+            continue
+        old, new = str(cur[col]).strip(), str(values[col]).strip()
+        if fn := _FIELD_CLEAN.get(col):
+            new = fn(new)
+        if old == new:
+            continue
+        patch[col] = new
+        changes.append(f"{col}: {old or '(없음)'} → {new or '(없음)'}")
+    if not patch:
+        return []
+
+    b.update_db_many({str(no): patch})
+    add_log(no, str(date.today()), cur["진행상황"],
+            "DB 정보 수정 — " + " / ".join(changes), author, kind="수정")
+    return changes
 
 
 # 병원명 자리에 들어간 '이름 아님' 값들 — 중복 판정에서 제외합니다
