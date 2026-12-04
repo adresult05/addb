@@ -59,6 +59,15 @@ span[translate="no"] {
 .fieldlabel { font-size: .78rem; font-weight: 700; color: #4A6480;
               letter-spacing: .02em; margin-bottom: 6px; }
 .fieldvalue { font-size: .95rem; line-height: 1.5; margin-bottom: 24px; }
+
+/* 'DB 내용 수정' — 진행상황 뱃지 옆에 붙는 작은 보조 버튼.
+   st.container(key="dbedit_…") 안에 있는 팝오버 버튼만 줄입니다.
+   팝오버 안쪽 내용은 <body> 바로 아래에 따로 그려지므로 '저장' 버튼은 영향받지 않습니다. */
+[class*="st-key-dbedit"] button[data-testid="stPopoverButton"] {
+  min-height: 0; height: 26px; padding: 0 9px; border-radius: 7px;
+}
+[class*="st-key-dbedit"] button[data-testid="stPopoverButton"] p { font-size: .74rem; }
+[class*="st-key-dbedit"] button[data-testid="stPopoverButton"] svg { height: 13px; width: 13px; }
 </style>
 """
 
