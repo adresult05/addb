@@ -9,7 +9,8 @@ from utils import ui as UI
 
 TABLE_COLS = ["순번", "입력날짜", "담당부서", "진행상황", "병원명", "병원소재지", "분과",
               "연락처", "담당자", "문의이유", "유입경로", "비고"]
-KIND_ICON = {"영업": "📝", "이관": "🔀", "배정": "📥", "배정취소": "↩️", "등록": "🆕", "무효": "🚫", "중복": "👯"}
+KIND_ICON = {"영업": "📝", "이관": "🔀", "배정": "📥", "배정취소": "↩️", "등록": "🆕",
+             "무효": "🚫", "중복": "👯", "수정": "✏️"}
 
 
 def _status_style(val):
@@ -54,6 +55,55 @@ def _note_field(no: str, current: str):
     if c3.button("취소", key=f"note_cancel_{no}", width="stretch"):
         st.session_state[edit_key] = False
         st.rerun()
+
+
+def _pick(col, label, options, current, **kw):
+    """드롭다운. 비울 수 있고, 예전 값이 목록에 없어도 사라지지 않게 끝에 붙여 보여줍니다."""
+    opts = [""] + list(options)
+    if current and current not in opts:
+        opts.append(current)
+    return col.selectbox(label, opts, index=opts.index(current or ""),
+                         format_func=lambda v: v or "(없음)", **kw)
+
+
+def _edit_db_form(no: str, rec):
+    """DB 정보 수정 — 통화하다 알게 된 내용(유입경로가 사실은 소개였다 등)을 고칩니다.
+    순번·입력날짜는 바뀌면 안 되고, 담당부서·진행상황은 배정/영업로그로만 바뀌어야 해서 뺐습니다."""
+    with st.popover("✏️ 정보 수정"):
+        st.caption("통화하면서 알게 된 내용을 고칩니다. "
+                   "순번 · 입력날짜 · 담당부서 · 진행상황은 여기서 바꿀 수 없습니다.")
+        with st.form(f"edit_db_{no}"):
+            c1, c2 = st.columns(2)
+            name = c1.text_input("병원명", value=rec["병원명"], key=f"ed_name_{no}")
+            addr = c2.text_input("병원소재지", value=rec["병원소재지"], key=f"ed_addr_{no}",
+                                 help="'서울시 강남구', '부산광역시' 처럼 저장됩니다. "
+                                      "동·번지를 적어도 시·구까지만 남습니다.")
+            c3, c4 = st.columns(2)
+            dept = _pick(c3, "분과", C.DEPARTMENTS, rec["분과"], key=f"ed_dept_{no}")
+            channel = _pick(c4, "유입경로", C.CHANNELS, rec["유입경로"], key=f"ed_ch_{no}")
+            c5, c6 = st.columns(2)
+            phone = c5.text_input("연락처", value=rec["연락처"], key=f"ed_phone_{no}",
+                                  help="010-1234-5678 형태로 저장됩니다.")
+            owner = c6.text_input("담당자", value=rec["담당자"], key=f"ed_owner_{no}")
+            etc = st.text_input(f"유입경로가 '{C.CHANNEL_ETC}'일 때 실제 경로",
+                                value=rec["유입경로_기타"], key=f"ed_chetc_{no}",
+                                placeholder="예: 당근마켓 / 전시회에서 명함",
+                                help=f"유입경로를 '{C.CHANNEL_ETC}' 로 둘 때만 저장됩니다.")
+
+            if st.form_submit_button("저장", type="primary"):
+                try:
+                    changes = D.update_db_fields(no, {
+                        "병원명": name, "병원소재지": addr, "분과": dept,
+                        "연락처": phone, "담당자": owner, "유입경로": channel,
+                        "유입경로_기타": etc if channel == C.CHANNEL_ETC else "",
+                    }, A.current_user()["id"])
+                except Exception as e:
+                    st.error(f"저장하지 못했습니다: {e}")
+                    return
+                if changes:
+                    st.toast(f"{no} 정보를 수정했습니다 ({len(changes)}개 항목).", icon="✅")
+                    st.rerun()
+                st.toast("바뀐 내용이 없습니다.", icon="ℹ️")
 
 
 def _long_text(label, value):
@@ -127,8 +177,11 @@ def _detail(no: str, user: dict):
 
     # ── 좌: DB 상세 ──
     with left:
-        st.markdown(f"<span class='fieldlabel' style='display:inline'>진행상황</span> &nbsp;"
-                    f"{_status_badge(rec['진행상황'])}", unsafe_allow_html=True)
+        sc = st.columns([1.3, 1.5, 4], vertical_alignment="center")
+        sc[0].markdown(f"<span class='fieldlabel' style='display:inline'>진행상황</span> &nbsp;"
+                       f"{_status_badge(rec['진행상황'])}", unsafe_allow_html=True)
+        with sc[1]:
+            _edit_db_form(no, rec)
         r1 = st.columns(3)
         _field(r1[0], "순번", rec["순번"])
         _field(r1[1], "입력날짜", rec["입력날짜"])
@@ -181,8 +234,8 @@ def _detail(no: str, user: dict):
             cur = C.STATUSES.index(rec["진행상황"]) if rec["진행상황"] in C.STATUSES else 0
             status = c2.selectbox("진행상황", C.STATUSES, index=cur)
             content = st.text_area("내용 (선택)", height=100,
-                                   placeholder="비워두면 진행상황만 기록됩니다."
-                                               )
+                                   placeholder="무슨 얘기를 했는지 적어두면 나중에 맥락을 알 수 있습니다. "
+                                               "비워두면 진행상황만 기록됩니다.")
             if st.form_submit_button("로그 저장", type="primary"):
                 # 내용을 비우면 진행상황 이름을 대신 넣습니다. (히스토리에 빈 칸이 남지 않게)
                 D.add_log(no, log_date, status, content.strip() or status, user["id"])
